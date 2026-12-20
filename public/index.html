@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkPulse — URL Shortener</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen py-12 px-4">
+  <div class="max-w-3xl mx-auto space-y-8">
+    <header class="text-center space-y-2">
+      <h1 class="text-3xl font-bold tracking-tight text-indigo-400">LinkPulse</h1>
+      <p class="text-slate-400 text-sm">Shorten long links and track clicks in real time</p>
+    </header>
+
+    <form id="shortenForm" class="flex flex-col sm:flex-row gap-3">
+      <input
+        id="urlInput"
+        type="url"
+        required
+        placeholder="https://example.com/very-long-article-link"
+        class="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500"
+      />
+      <button
+        type="submit"
+        class="rounded-lg bg-indigo-600 hover:bg-indigo-500 transition px-6 py-3 text-sm font-semibold"
+      >
+        Shorten
+      </button>
+    </form>
+
+    <p id="errorMsg" class="text-rose-400 text-sm hidden"></p>
+
+    <section class="space-y-3">
+      <h2 class="text-lg font-semibold text-slate-200">Your Links</h2>
+      <div id="urlList" class="space-y-3"></div>
+    </section>
+
+    <section id="analyticsPanel" class="hidden rounded-xl bg-slate-900 border border-slate-800 p-5 space-y-3">
+      <div class="flex justify-between items-center">
+        <h3 class="font-semibold text-indigo-300">Link Analytics</h3>
+        <button id="closeStats" class="text-xs text-slate-400 hover:text-white">Close</button>
+      </div>
+      <div id="analyticsContent" class="text-sm text-slate-300 space-y-2"></div>
+    </section>
+  </div>
+
+  <script>
+    const form = document.getElementById('shortenForm');
+    const urlInput = document.getElementById('urlInput');
+    const errorMsg = document.getElementById('errorMsg');
+    const urlList = document.getElementById('urlList');
+    const analyticsPanel = document.getElementById('analyticsPanel');
+    const analyticsContent = document.getElementById('analyticsContent');
+
+    document.getElementById('closeStats').onclick = () => analyticsPanel.classList.add('hidden');
+
+    async function loadUrls() {
+      const res = await fetch('/api/urls');
+      const urls = await res.json();
+      urlList.innerHTML = '';
+
+      urls.forEach((item) => {
+        const shortUrl = `${window.location.origin}/${item.shortCode}`;
+        const card = document.createElement('div');
+        card.className = 'rounded-xl bg-slate-900 border border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+
+        card.innerHTML = `
+          <div class="min-w-0">
+            <a href="${shortUrl}" target="_blank" class="text-indigo-400 font-medium hover:underline">${shortUrl}</a>
+            <p class="text-xs text-slate-400 truncate mt-1"></p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-xs bg-slate-800 px-2.5 py-1 rounded-full text-slate-300">${item.totalClicks} clicks</span>
+            <button data-copy="${shortUrl}" class="copy-btn text-xs bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg">Copy</button>
+            <button data-id="${item._id}" class="stats-btn text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 px-3 py-1.5 rounded-lg">Stats</button>
+          </div>
+        `;
+        card.querySelector('p').textContent = item.originalUrl;
+        urlList.appendChild(card);
+      });
+
+      document.querySelectorAll('.copy-btn').forEach((btn) => {
+        btn.onclick = () => {
+          navigator.clipboard.writeText(btn.dataset.copy);
+          btn.textContent = 'Copied!';
+          setTimeout(() => (btn.textContent = 'Copy'), 1500);
+        };
+      });
+
+      document.querySelectorAll('.stats-btn').forEach((btn) => {
+        btn.onclick = () => showAnalytics(btn.dataset.id);
+      });
+    }
+
+    async function showAnalytics(id) {
+      const res = await fetch(`/api/urls/${id}/analytics`);
+      const data = await res.json();
+      const deviceSummary = Object.entries(data.devices)
+        .map(([device, count]) => `${device}: ${count}`)
+        .join(' | ') || 'No clicks yet';
+
+      analyticsContent.innerHTML = `
+        <p><strong>Short Code:</strong> /${data.shortCode}</p>
+        <p><strong>Total Clicks:</strong> ${data.totalClicks}</p>
+        <p><strong>Devices:</strong> ${deviceSummary}</p>
+      `;
+      analyticsPanel.classList.remove('hidden');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorMsg.classList.add('hidden');
+
+      const res = await fetch('/api/urls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ originalUrl: urlInput.value.trim() })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        errorMsg.textContent = data.error;
+        errorMsg.classList.remove('hidden');
+        return;
+      }
+
+      urlInput.value = '';
+      loadUrls();
+    });
+
+    loadUrls();
+  </script>
+</body>
+</html>
